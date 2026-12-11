@@ -10,6 +10,7 @@ Popen 的 pid 写进 cgroup.procs"只会把 bwrap 自己关进去，负载仍在
 正确做法是在 preexec_fn 里让即将 exec 的子进程自己写入，之后 fork 出来的后代
 天然继承成员关系。
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -31,8 +32,9 @@ _LAUNCHER_SCRIPT = 'printf %s "$$" > "$1" || exit 97; shift; exec "$@"'
 LAUNCHER_FAILED = 97
 
 
-def cpu_usage_within_quota(usage_usec: int, throttled_usec: int, wall_s: float,
-                           cpu_quota_pct: int) -> tuple[bool, str]:
+def cpu_usage_within_quota(
+    usage_usec: int, throttled_usec: int, wall_s: float, cpu_quota_pct: int
+) -> tuple[bool, str]:
     """CPU 配额是否真的按任务生效。
 
     判定两件事：(a) 该组确实被 throttle 过；(b) 用量不超过"配额×墙钟 + 一个周期"。
@@ -118,30 +120,70 @@ def build_bwrap_argv(policy: Policy, argv: list[str]) -> list[str]:
         BWRAP,
         "--die-with-parent",
         "--new-session",
-        "--unshare-all",          # net/pid/uts/ipc/user/cgroup 全部断开
+        "--unshare-all",  # net/pid/uts/ipc/user/cgroup 全部断开
         "--clearenv",
-        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
-        "--setenv", "HOME", "/work",
-        "--setenv", "TMPDIR", "/tmp",
-        "--setenv", "PYTHONHASHSEED", "0",
-        "--setenv", "LC_ALL", "C.UTF-8",
-        "--setenv", "TZ", "UTC",
+        "--setenv",
+        "PATH",
+        "/usr/local/bin:/usr/bin:/bin",
+        "--setenv",
+        "HOME",
+        "/work",
+        "--setenv",
+        "TMPDIR",
+        "/tmp",
+        "--setenv",
+        "PYTHONHASHSEED",
+        "0",
+        "--setenv",
+        "LC_ALL",
+        "C.UTF-8",
+        "--setenv",
+        "TZ",
+        "UTC",
     ]
     for mount in policy.ro_binds:
         if os.path.isdir(mount):
             args += ["--ro-bind", mount, mount]
+    argv = list(argv)
+    if argv and os.path.isabs(argv[0]):
+        # 解释器在沙箱外（典型：venv 的 python 软链在 /data2/... 而白名单只有系统目录）时
+        # execvp 会 ENOENT：先解析到真实路径；真实路径若在白名单内就直接用它，
+        # 否则把真实路径所在目录只读绑进来。
+        real = os.path.realpath(argv[0])
+        mounts = [m for m in policy.ro_binds if os.path.isdir(m)]
+
+        def _under(p: str) -> bool:
+            return any(p == m or p.startswith(m.rstrip("/") + "/") for m in mounts)
+
+        if _under(real):
+            argv[0] = real
+        elif not _under(argv[0]):
+            bind_dir = os.path.dirname(real)
+            if os.path.isdir(bind_dir):
+                args += ["--ro-bind", bind_dir, bind_dir]
+            argv[0] = real
     args += [
-        "--symlink", "usr/bin", "/bin",
-        "--proc", "/proc",
-        "--dev", "/dev",
-        "--tmpfs", "/tmp",
-        "--bind", policy.workdir, "/work",
-        "--chdir", "/work",
+        "--symlink",
+        "usr/bin",
+        "/bin",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--tmpfs",
+        "/tmp",
+        "--bind",
+        policy.workdir,
+        "/work",
+        "--chdir",
+        "/work",
     ]
     return args + list(argv)
 
 
-def run(argv: list[str], policy: Policy, task_id: str = "task", label: str | None = None) -> RunResult:
+def run(
+    argv: list[str], policy: Policy, task_id: str = "task", label: str | None = None
+) -> RunResult:
     """执行一次任务。
 
     task_id 进判决摘要，必须跨重跑稳定；label 只用于 cgroup 命名（fleet 会在里面

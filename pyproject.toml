@@ -6,6 +6,9 @@ requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = []
 
+[project.optional-dependencies]
+dev = ["pytest"]
+
 [project.scripts]
 eval-sandbox = "eval_sandbox.cli:main"
 
