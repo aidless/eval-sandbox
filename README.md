@@ -208,10 +208,10 @@ swept=1 dirs                  同时清掉 1 个遗留空 cgroup 目录
 抛 `MemoryError` 存在竞态，机器忙时同一个负载可能拿到 137，也可能留下 MemoryError 栈并返回 1。
 判决依据是内核事件 `memory.events.oom_kill`，把竞态噪声算进 sha 会让"重跑一致性"变成假失败。
 
-pytest：`43 passed`（`python3 -m pytest -q`，三次连跑稳定），其中 `tests/test_fleet.py` 16 个。
+pytest：`47 passed`（`python3 -m pytest -q`，2026-12-11 本机实测），其中 `tests/test_fleet.py` 16 个。
 
 GitHub Actions 的 runner 没有 bwrap 和可写 cgroup 子树，所以 CI 里集成用例会自动 skip，
-只跑 11 个纯函数用例（`11 passed, 32 skipped`）；要跑全量 43 个必须换到特权主机。
+只跑 11 个纯函数用例（`11 passed, 32 skipped`）；要跑全量 47 个必须换到特权主机。
 
 ## 明确没做的事（不要当成已实现）
 
